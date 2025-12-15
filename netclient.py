@@ -11,11 +11,12 @@ from menus.menuinputbars import arr
 
 import gamestack as gs
 from servermanager import servermanager
+import gamestack
 
 import screen
+from menus.StartUpmenu import Header
 
 PING_INTERVAL = 2
-#changed this from 1 to 6
 PING_TIMEOUT = 6
 
 
@@ -38,7 +39,6 @@ class NetClient(ConnectionListener):
 
         self.connection_lost_header = None
 
-        # self.Connect((host, port))
         print(f"Hooked to Player on {host} with port {port}")
 
     def validate_IPAddress(self, ip):
@@ -55,10 +55,18 @@ class NetClient(ConnectionListener):
         host, port = self.server_address
         if not self.validate_IPAddress(host):
             return
+        # resetting player conditions
+        self.client_player.hp = 50
+        self.client_player.health_bar.add_to_gamestate()
+        self.client_player.gun_heat = 0
+        self.client_player.realizer.clear()
+
+        room_pos = self.client_player.room.pos
+        self.client_player.pos.x = room_pos.x + 640
+        self.client_player.pos.y = room_pos.y + 360
 
         self.udp_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.udp_socket.setblocking(False)
-
         server_req = {
             "action": "udp_request"
         }
@@ -71,6 +79,15 @@ class NetClient(ConnectionListener):
         print(f"host: {self.server_address[0]}, port: {self.server_address[1]}")
         self.Connect((self.server_address[0], self.server_address[1]))
         self.send_username()
+
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(('8.8.8.8', 80))
+            if host == "localhost" or host == s.getsockname()[0]:
+                self.send_server_settings()
+        finally:
+            s.close()
+
         self.last_pong = time.time()
 
     def send_username(self):
@@ -78,6 +95,8 @@ class NetClient(ConnectionListener):
         for box in arr:
             if box.name == "UsernameInput":
                 username = box.get_text()
+        if username == "":
+            username = "anonymous"
         print("username: ", username)
 
         connection.Send({
@@ -86,9 +105,32 @@ class NetClient(ConnectionListener):
             "username": username
         })
 
+    def send_server_settings(self):
+        setting = "1"
+        for box in arr:
+            if box.name == "Server-Settings-2":
+                setting = box.get_text()
+
+        connection.Send({
+            "action": "set_server_settings",
+            "id": self.my_id,
+            "setting": setting
+        })
+
     def Network_init(self, data):
         self.my_id = data["id"]
         print(f"Connected as Player {self.my_id}")
+
+        room_pos = self.client_player.room.pos
+
+        # Preserving position in room between servers
+        old_rel_x = data["old_room_rel_pos_x"]
+        old_rel_y = data["old_room_rel_pos_y"]
+        if old_rel_x is not None:
+            self.client_player.pos.x = room_pos.x + old_rel_x
+        if old_rel_y is not None:
+            self.client_player.pos.y = room_pos.y + old_rel_y
+
         self.connected = True
 
     def Network_pong(self, data):
@@ -97,7 +139,6 @@ class NetClient(ConnectionListener):
 
     def Network_update_players(self, data):
         if self.my_id is not None:
-            #is this needed?(I only added it after adding username and everything was working fine before but I dont know where players is being updated with the new values instead.)
             self.players = data["players"]
             self.client_player.hp = self.players[self.my_id]["hp"]
 
@@ -193,6 +234,12 @@ class NetClient(ConnectionListener):
     def Network_update_walls(self, data):
         self.walls = data["walls"]
 
+    def Network_game_end(self, data):
+        self.handle_timeout()
+        header = Header(f"{data['winner']} won!", pos=(cst.WINWIDTH // 2 - 260, 180), color=(0, 130, 0))
+        gs.s_game_win.all_sprites.add(header)
+        gs.gamestack.push(gs.s_game_win)
+
     def Pre_game_pump(self):
         try:
             connection.Pump()
@@ -236,6 +283,7 @@ class NetClient(ConnectionListener):
     def handle_timeout(self):
         servermanager.stop()
         self.connected = False
+
         gs.gamestack.push(gs.s_startup)
         gs.s_startup.all_sprites.add(self.connection_lost_header)
 
@@ -247,7 +295,7 @@ class NetClient(ConnectionListener):
     def request_disconnect(self):
         connection.Close()
 
-    def send_move(self, x, y):
+    def send_move(self, x, y, angle):
         if not self.connected:
             return
 
@@ -255,6 +303,7 @@ class NetClient(ConnectionListener):
             "action": "move",
             "x": x,
             "y": y,
+            "angle": angle
         })
 
     def send_fire(self, bullet_type: str, x, y, vel_x, vel_y, hit_w: int, hit_h: int):
