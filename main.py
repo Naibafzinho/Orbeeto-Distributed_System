@@ -149,6 +149,8 @@ server_settings_2_input_box = menus.InputBox(gs.s_server_settings, cst.WINWIDTH 
 
 Server_IPAddress_label_Header = Header("IP Address:", pos=(cst.WINWIDTH // 2 - 165, 440), font_size=23, color=(0, 0, 100))
 
+Server_IPAddress_label_Header = Header("IP Address:", pos=(cst.WINWIDTH // 2 - 165, 440), font_size=23, color=(0, 0, 100))
+
 start_server = menus.MenuButton(gs.s_server_settings, cst.WINWIDTH // 2, 575, 380, 32, 'Start Server',
                                 start_server)
 server_settings_return_button = menus.MenuButton(gs.s_server_settings, cst.WINWIDTH // 2, 630, 200, 32, 'Return',
